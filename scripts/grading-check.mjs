@@ -114,6 +114,25 @@ await check("4. Does something real", "Item survives a full reload (saved in Sup
   return { detail: "After a hard reload the item is still listed.", shots: [] };
 });
 
+await check("4. Does something real", "Saving works even if you click before the page finishes loading", async () => {
+  expect(a, "no logged-in user");
+  // Same login, new tab whose JavaScript files arrive 1.5 s late (slow phone
+  // or impatient bot): type and click as soon as the HTML is there.
+  const page = await a.context.newPage();
+  await page.route("**/_next/static/**/*.js", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+  const earlyText = `QA-${runId}-EARLY fast click test`;
+  await page.goto(`${BASE}/app`, { waitUntil: "commit" });
+  await page.getByTestId("core-input").fill(earlyText);
+  await page.getByTestId("core-submit").click();
+  await page.getByTestId("core-item").filter({ hasText: earlyText }).waitFor({ timeout: 20_000 });
+  const shots = [await shot(page, "early-click-saved")];
+  await page.close();
+  return { detail: `Typed and clicked before the page's JavaScript loaded: "${earlyText}" was saved and listed.`, shots };
+});
+
 await check("3. Real sign-up", "Logout button is on every logged-in page and logs out", async () => {
   expect(a && setUrl, "no logged-in user or saved item");
   await a.page.goto(setUrl);

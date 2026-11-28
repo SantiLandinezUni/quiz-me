@@ -65,6 +65,14 @@ export function fileHeading(name: string) {
   return `--- ${name} ---`;
 }
 
+// The last file added to the material (its heading line to the end), used by
+// "Quiz me on the latest lecture". Null if no file was uploaded.
+export function latestSection(material: string): { name: string; text: string } | null {
+  const last = [...material.matchAll(FILE_HEADING_RE)].at(-1);
+  if (!last || last.index === undefined) return null;
+  return { name: last[1].trim(), text: material.slice(last.index).trim() };
+}
+
 // e.g. "4 files · 85,000 characters"
 export function describeMaterial(material: string) {
   const files = material.match(FILE_HEADING_RE)?.length ?? 0;

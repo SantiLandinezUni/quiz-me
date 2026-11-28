@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 const steps = [
   {
     title: "Upload your slides",
-    text: "Upload a PDF or PowerPoint, or paste your notes.",
+    text: "Upload a whole course of PDFs or PowerPoints, or add each week's lecture after class.",
   },
   {
     title: "Get a quiz",

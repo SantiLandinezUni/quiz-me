@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useActionState, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { StudySetSummary } from "@/lib/quiz";
 import { MaterialSize } from "@/components/material-size";
 import { SlidesUpload } from "@/components/slides-upload";
+import { createStudySet, type CreateSetState } from "./actions";
+
+const INITIAL_STATE: CreateSetState = { error: null, title: "" };
 
 export function StudySetsManager({
   initialSets,
@@ -14,38 +17,26 @@ export function StudySetsManager({
   initialSets: StudySetSummary[];
   loadError: string | null;
 }) {
-  const [sets, setSets] = useState(initialSets);
-  const [title, setTitle] = useState("");
+  // The form calls a Server Action, so it saves even if it is submitted
+  // before this page's JavaScript has loaded.
+  const [state, formAction, saving] = useActionState(createStudySet, INITIAL_STATE);
   const [material, setMaterial] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(loadError);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  // The list comes from the server (refreshed after each create); sets
+  // deleted on this page are hidden straight away.
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set());
+  const sets = initialSets.filter((s) => !deletedIds.has(s.id));
 
-  async function handleCreate(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const cleanTitle = title.trim();
-    if (!cleanTitle) {
-      setError("Please give your study set a title.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
-
-    // Saved straight to Supabase; user_id is filled in by the database (auth.uid()).
-    const { data, error } = await createClient()
-      .from("study_sets")
-      .insert({ title: cleanTitle, material })
-      .select("id, title, created_at")
-      .single();
-
-    setSaving(false);
-    if (error || !data) {
-      setError("Could not save the study set. Please try again.");
-      return;
-    }
-    setSets((prev) => [data as StudySetSummary, ...prev]);
-    setTitle("");
+  // A new set showed up at the top of the list (just created): empty the
+  // material box for the next one.
+  const newestId = initialSets[0]?.id ?? null;
+  const [seenNewestId, setSeenNewestId] = useState(newestId);
+  if (newestId !== seenNewestId) {
+    setSeenNewestId(newestId);
     setMaterial("");
   }
+
+  const error = state.error ?? deleteError ?? loadError;
 
   async function handleDelete(set: StudySetSummary) {
     if (!window.confirm(`Delete "${set.title}"? This cannot be undone.`)) return;
@@ -54,16 +45,17 @@ export function StudySetsManager({
       .delete()
       .eq("id", set.id);
     if (error) {
-      setError("Could not delete the study set. Please try again.");
+      setDeleteError("Could not delete the study set. Please try again.");
       return;
     }
-    setSets((prev) => prev.filter((s) => s.id !== set.id));
+    setDeleteError(null);
+    setDeletedIds((prev) => new Set(prev).add(set.id));
   }
 
   return (
     <>
       <form
-        onSubmit={handleCreate}
+        action={formAction}
         className="mt-6 space-y-4 rounded-xl border border-slate-200 bg-white p-5"
       >
         <div>
@@ -77,10 +69,13 @@ export function StudySetsManager({
             id="set-title"
             data-testid="core-input"
             type="text"
+            name="title"
             required
             maxLength={200}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            // Uncontrolled: React clears it after a successful create and
+            // puts the typed title back (state.title) after an error.
+            key={newestId ?? "none"}
+            defaultValue={state.title}
             placeholder="e.g. Microeconomics midterm – Ch. 1-4"
             className="mt-1 block min-h-11 w-full rounded-lg border border-slate-400 px-3 text-base placeholder:text-slate-500"
           />
@@ -104,6 +99,7 @@ export function StudySetsManager({
             </label>
             <textarea
               id="set-material"
+              name="material"
               rows={4}
               value={material}
               onChange={(e) => setMaterial(e.target.value)}

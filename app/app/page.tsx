@@ -12,8 +12,10 @@ export default function AppPage() {
     <div className="mx-auto max-w-3xl px-4 py-8">
       <h1 className="text-2xl font-bold text-slate-900">My study sets</h1>
       <p className="mt-1 text-slate-700">
-        Create a set for each exam, then paste your slides inside it to
-        generate a practice quiz.
+        Create one study set per course: type its name below and click Create.
+        After each class, add that week&apos;s slides inside it for a quick
+        5-question check, and before the exam practise everything you got
+        wrong.
       </p>
       <Suspense
         fallback={<p className="mt-6 text-slate-700">Loading your study sets…</p>}

@@ -6,6 +6,7 @@ import {
   MAX_FOCUS,
   MAX_MATERIAL,
   MIN_MATERIAL,
+  latestSection,
   parseAttempts,
   unresolvedMistakes,
   type Attempt,
@@ -26,6 +27,12 @@ const ATTEMPTS_SHOWN = 10;
 const LARGE_MATERIAL = 50_000;
 const ATTEMPT_COLUMNS =
   "id, score, total, kind, wrong_questions, correct_keys, created_at";
+
+// "Quiz me on the latest lecture" is a quick check, always this many questions.
+const LATEST_LECTURE_COUNT = 5;
+
+// "all" = the whole material, "latest" = only the last file added.
+type Scope = "all" | "latest";
 
 // When the AI is busy, wait this many seconds before each automatic retry.
 const BUSY_RETRY_SECONDS = [10, 20, 30];
@@ -106,6 +113,7 @@ export function SetEditor({
 
   const length = material.trim().length;
   const unsaved = material !== savedMaterial;
+  const latest = useMemo(() => latestSection(material), [material]);
   const waitMessage =
     length > LARGE_MATERIAL
       ? "Generating your quiz… with this much material it can take up to a minute"
@@ -199,19 +207,18 @@ export function SetEditor({
   }
 
   // One request to the quiz route.
-  async function requestQuiz(): Promise<GenerateOutcome> {
+  async function requestQuiz(scope: Scope): Promise<GenerateOutcome> {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
       const res = await fetch(`/api/sets/${id}/quiz`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          material,
-          questionType,
-          count,
-          focus: focus.trim() || undefined,
-        }),
+        body: JSON.stringify(
+          scope === "latest"
+            ? { material, questionType, count: LATEST_LECTURE_COUNT, scope }
+            : { material, questionType, count, focus: focus.trim() || undefined },
+        ),
         signal: controller.signal,
       });
       const body = await res.json().catch(() => null);
@@ -232,9 +239,19 @@ export function SetEditor({
     }
   }
 
-  async function handleGenerate() {
+  async function handleGenerate(scope: Scope = "all") {
     setGenError(null);
-    if (length < MIN_MATERIAL) {
+    if (scope === "latest") {
+      const latestLength = latest?.text.length ?? 0;
+      if (!latest || latestLength < MIN_MATERIAL) {
+        setGenError(
+          latest
+            ? `The latest lecture is too short to quiz on (${latestLength} characters, at least ${MIN_MATERIAL} needed).`
+            : "Upload this week's slides as a file first: the latest lecture is the last file you added.",
+        );
+        return;
+      }
+    } else if (length < MIN_MATERIAL) {
       setGenError(
         `Please add at least ${MIN_MATERIAL} characters of material (you have ${length}).`,
       );
@@ -252,7 +269,7 @@ export function SetEditor({
     setGenerating(true);
     try {
       for (let retry = 0; ; retry++) {
-        const outcome = await requestQuiz();
+        const outcome = await requestQuiz(scope);
         if (cancelled() || outcome.kind === "cancelled") return;
 
         if (outcome.kind === "ok") {
@@ -452,7 +469,7 @@ export function SetEditor({
 
         <button
           type="button"
-          onClick={handleGenerate}
+          onClick={() => handleGenerate()}
           disabled={generating}
           className="mt-4 min-h-11 w-full rounded-lg bg-indigo-700 px-4 font-semibold text-white hover:bg-indigo-800 disabled:opacity-60 sm:w-auto"
         >
@@ -467,6 +484,38 @@ export function SetEditor({
             Generating again replaces the current quiz.
           </p>
         )}
+
+        {/* The weekly use: after each class, a quick check on just that lecture. */}
+        <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 p-4">
+          <h3 className="font-semibold text-indigo-950">Just had a class?</h3>
+          <p id="latest-help" className="mt-1 text-indigo-950">
+            {latest ? (
+              <>
+                Take a quick {LATEST_LECTURE_COUNT}-question check on just your
+                latest lecture,{" "}
+                <span className="break-words font-medium">{latest.name}</span>.
+                What you get wrong is saved for &quot;Practise my
+                mistakes&quot; before the exam.
+              </>
+            ) : (
+              <>
+                After each class, upload that week&apos;s slides above to get a
+                quick {LATEST_LECTURE_COUNT}-question check on just that lecture.
+                What you get wrong is saved for &quot;Practise my
+                mistakes&quot; before the exam.
+              </>
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => handleGenerate("latest")}
+            disabled={!latest || generating}
+            aria-describedby="latest-help"
+            className="mt-3 min-h-11 w-full rounded-lg border border-indigo-700 bg-white px-4 font-semibold text-indigo-800 hover:bg-indigo-100 disabled:border-slate-300 disabled:text-slate-500 disabled:hover:bg-white sm:w-auto"
+          >
+            Quiz me on the latest lecture
+          </button>
+        </div>
         {busyRetry ? (
           <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">
             <p aria-hidden="true" className="font-medium">
