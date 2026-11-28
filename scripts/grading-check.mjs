@@ -20,6 +20,7 @@ const stamp = new Date().toISOString().slice(0, 16).replace(":", "");
 const outDir = `evidence/${stamp}`;
 const userA = { email: `quizme.qa.a.${runId.toLowerCase()}@gmail.com`, password: `Qa-${runId}-pass1` };
 const userB = { email: `quizme.qa.b.${runId.toLowerCase()}@gmail.com`, password: `Qa-${runId}-pass2` };
+const userC = { email: `quizme.qa.c.${runId.toLowerCase()}@gmail.com`, password: `Qa-${runId}-pass3` };
 const itemText = `QA-${runId} grading bot test`;
 
 const results = [];
@@ -50,10 +51,20 @@ function expect(condition, message) {
 
 const path = (page) => new URL(page.url()).pathname;
 
-async function signUp(browser, user) {
+// Makes the page's JavaScript files arrive 1.5 s late (slow phone or a fast
+// bot), so typing and clicking happen before the page is interactive.
+async function slowJs(page) {
+  await page.route("**/_next/static/**/*.js", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+}
+
+async function signUp(browser, user, { early = false } = {}) {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await page.goto(`${BASE}/signup`);
+  if (early) await slowJs(page);
+  await page.goto(`${BASE}/signup`, early ? { waitUntil: "commit" } : undefined);
   await page.getByTestId("signup-email").fill(user.email);
   await page.getByTestId("signup-password").fill(user.password);
   await page.getByTestId("signup-submit").click();
@@ -94,6 +105,14 @@ let a;
 await check("3. Real sign-up", "New account goes straight to /app (no email confirmation)", async () => {
   a = await signUp(browser, userA);
   return { detail: `Signed up ${userA.email} in a fresh browser; landed on /app with no confirmation step.`, shots: [await shot(a.page, "signup-lands-on-app")] };
+});
+
+await check("3. Real sign-up", "Sign-up works even if you type before the page finishes loading", async () => {
+  const c = await signUp(browser, userC, { early: true });
+  await c.page.getByTestId("logout").waitFor({ timeout: 15_000 });
+  const shots = [await shot(c.page, "early-signup-lands-on-app")];
+  await c.context.close();
+  return { detail: `Typed ${userC.email} before the page's JavaScript loaded: landed on /app with the logout button visible.`, shots };
 });
 
 // ---------- Criterion 4: does something real ----------
@@ -176,6 +195,22 @@ await check("3. Real sign-up", "Log back in from a clean browser and the data is
   const shots = [await shot(page, "login-clean-browser-item-still-there")];
   await context.close();
   return { detail: `New browser, logged in as ${userA.email}: lands on /app and "${itemText}" is listed.`, shots };
+});
+
+await check("3. Real sign-up", "Login works even if you type before the page finishes loading", async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await slowJs(page);
+  await page.goto(`${BASE}/login`, { waitUntil: "commit" });
+  await page.getByTestId("login-email").fill(userA.email);
+  await page.getByTestId("login-password").fill(userA.password);
+  await page.getByTestId("login-submit").click();
+  await page.waitForURL(`${BASE}/app`, { timeout: 30_000 });
+  await page.getByTestId("logout").waitFor({ timeout: 15_000 });
+  const leakedInUrl = page.url().includes("password");
+  expect(!leakedInUrl, "password ended up in the URL");
+  await context.close();
+  return { detail: "Typed and clicked before the page's JavaScript loaded: landed on /app, logout visible, password never in the URL.", shots: [] };
 });
 
 // ---------- Criterion 4: privacy ----------

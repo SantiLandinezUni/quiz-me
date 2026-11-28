@@ -1,61 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useActionState } from "react";
+import { logInAction, signUpAction, type AuthState } from "@/app/auth-actions";
 
 type Mode = "signup" | "login";
 
+const INITIAL_STATE: AuthState = { error: null, email: "" };
+
 export function AuthForm({ mode }: { mode: Mode }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
   const isSignup = mode === "signup";
-
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-
-    const supabase = createClient();
-
-    if (isSignup) {
-      const { data, error } = await supabase.auth.signUp({ email, password });
-      if (error) {
-        setError(error.message);
-        setLoading(false);
-        return;
-      }
-      if (!data.session) {
-        // Only happens if "Confirm email" is still on in Supabase.
-        setError(
-          "Account created, but no session was returned. Email confirmation must be turned off in Supabase.",
-        );
-        setLoading(false);
-        return;
-      }
-    } else {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-      if (error) {
-        setError(
-          error.message === "Invalid login credentials"
-            ? "Wrong email or password. Please try again."
-            : error.message,
-        );
-        setLoading(false);
-        return;
-      }
-    }
-
-    // Full page load so the server (proxy + pages) sees the new session cookie.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign("/app");
-  }
+  // Server Actions: they read the form itself, so what was typed is always
+  // sent, even if the page's JavaScript hadn't loaded yet. On success they
+  // redirect to /app.
+  const [state, formAction, loading] = useActionState(
+    isSignup ? signUpAction : logInAction,
+    INITIAL_STATE,
+  );
+  const error = state.error;
 
   return (
     <div className="mx-auto max-w-md px-4 py-12">
@@ -69,7 +31,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
       </p>
 
       <form
-        onSubmit={handleSubmit}
+        action={formAction}
         className="mt-6 space-y-4 rounded-xl border border-slate-200 bg-white p-5"
       >
         <div>
@@ -86,8 +48,8 @@ export function AuthForm({ mode }: { mode: Mode }) {
             name="email"
             autoComplete="email"
             required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            // Uncontrolled: after an error React refills it with what was typed.
+            defaultValue={state.email}
             className="mt-1 block min-h-11 w-full rounded-lg border border-slate-400 px-3 text-base"
           />
         </div>
@@ -106,8 +68,6 @@ export function AuthForm({ mode }: { mode: Mode }) {
             autoComplete={isSignup ? "new-password" : "current-password"}
             required
             minLength={6}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
             aria-describedby={isSignup ? "password-hint" : undefined}
             className="mt-1 block min-h-11 w-full rounded-lg border border-slate-400 px-3 text-base"
           />

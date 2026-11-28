@@ -1,21 +1,42 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+
+// Placeholder with the same look while the header loads (it reads the URL,
+// so the layout wraps it in <Suspense>).
+export function SiteHeaderFallback() {
+  return (
+    <header className="border-b border-slate-200 bg-white">
+      <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
+        <span className="text-lg font-bold text-slate-900">
+          Quiz<span className="text-indigo-700">Me</span>
+        </span>
+      </div>
+    </header>
+  );
+}
 
 // Shown on every page. When a user is logged in it shows the logout button,
 // so data-testid="logout" exists exactly once on every logged-in page.
 export function SiteHeader() {
   const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const pathname = usePathname();
+
+  // Sign-up and login happen on the server (then redirect to /app), so the
+  // session cookie can appear without a full page load: check again on every
+  // page change so the logout button shows straight away.
+  useEffect(() => {
+    createClient()
+      .auth.getSession()
+      .then(({ data }) => setLoggedIn(Boolean(data.session)));
+  }, [pathname]);
 
   useEffect(() => {
-    const supabase = createClient();
-    supabase.auth.getSession().then(({ data }) => {
-      setLoggedIn(Boolean(data.session));
-    });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data } = createClient().auth.onAuthStateChange((_event, session) => {
       setLoggedIn(Boolean(session));
     });
     return () => data.subscription.unsubscribe();
